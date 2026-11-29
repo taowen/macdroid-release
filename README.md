@@ -10,9 +10,10 @@ MacDroid/bin/macdroid-export delivery \
   --app /System/Applications/Calculator.app
 ```
 
-Copy `delivery` into Android's Download directory and select the folder in the
-executor. Export requires no Java or signing key. The executor checks the resource
-hashes and currently supports packages exported from macOS build `24H232`.
+Place the app folders and `shared` inside Android's `Download/macdroid`.
+Grant shared storage access once. The executor discovers the apps and checks the
+resource hashes when one is opened. Export requires no Java or signing key.
+The executor currently accepts packages from macOS build `24H232`.
 
 The [Calculator export workflow](.github/workflows/calculator-export.yml) needs
 a release tag and the exporter's SHA-256. It downloads and checks that same asset
