@@ -1,0 +1,107 @@
+name: Calculator export
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release containing the prebuilt MacDroid exporter
+        required: true
+        type: string
+      exporter_sha256:
+        description: SHA-256 of MacDroid-macos-arm64.tar.gz
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: macOS ${{ matrix.major }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            major: 15
+          - runner: macos-26
+            major: 26
+          - runner: xcode-27
+            major: 27
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      EXPORTER_SHA256: ${{ inputs.exporter_sha256 }}
+      EXPECTED_MAJOR: ${{ matrix.major }}
+    steps:
+      - name: Check runner and download release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          version=$(sw_vers -productVersion)
+          test "${version%%.*}" = "$EXPECTED_MAJOR"
+          [[ "$EXPORTER_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          cd "$RUNNER_TEMP"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern MacDroid-macos-arm64.tar.gz
+          printf '%s  %s\n' "$EXPORTER_SHA256" MacDroid-macos-arm64.tar.gz | shasum -a 256 --check
+          tar -xzf MacDroid-macos-arm64.tar.gz
+          rm MacDroid-macos-arm64.tar.gz
+
+      - name: Export and verify the system Calculator
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_dir=$(mktemp -d "$RUNNER_TEMP/calculator-check.XXXXXXXX")
+          trap 'find "$check_dir" -depth -delete' EXIT
+          cd "$check_dir"
+          java_home=$(/usr/libexec/java_home -v 21)
+          export MACDROID_KEYSTORE_PASSWORD=$(openssl rand -hex 24)
+          printf '::add-mask::%s\n' "$MACDROID_KEYSTORE_PASSWORD"
+          "$java_home/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=MacDroid CI' -alias calculator -storetype PKCS12 -keystore ci.p12 \
+            -storepass:env MACDROID_KEYSTORE_PASSWORD
+          "$java_home/bin/keytool" -exportcert -rfc -alias calculator -keystore ci.p12 \
+            -storepass:env MACDROID_KEYSTORE_PASSWORD | openssl x509 -pubkey -noout > public.pem
+          "$RUNNER_TEMP/MacDroid/bin/macdroid-export" delivery --app /System/Applications/Calculator.app \
+            --keystore ci.p12 --key-alias calculator
+          for folder in Calculator shared; do
+            openssl dgst -sha256 -verify public.pem -signature "delivery/$folder/MacDroid.sig" \
+              "delivery/$folder/MacDroid.json"
+          done
+
+          product="$RUNNER_TEMP/MacDroid/product"
+          host="$RUNNER_TEMP/MacDroid/bin/macdroid-host"
+          system_sha=$(shasum -a 256 /System/Library/CoreServices/SystemVersion.plist | cut -d ' ' -f 1)
+          app=delivery/Calculator
+          shared=delivery/shared
+          app_id=$(plutil -extract payload raw -o - "$app/MacDroid.json")
+          shared_id=$(plutil -extract payload raw -o - "$shared/MacDroid.json")
+          media_id=$(plutil -extract media raw -o - "$shared/MacDroid.json")
+          test "$(plutil -extract identifier raw -o - "$app/MacDroid.json")" = com.apple.calculator
+          test "$(plutil -extract kind raw -o - "$app/MacDroid.json")" = app
+          test "$(plutil -extract kind raw -o - "$shared/MacDroid.json")" = shared
+          test "$(plutil -extract runtimeABI raw -o - "$shared/MacDroid.json")" = 1
+          for folder in "$app" "$shared"; do
+            test "$(plutil -extract system raw -o - "$folder/MacDroid.json")" = "$system_sha"
+          done
+          "$host" "$product" check-export-id "$app/MacDroid.mcdpack" "$app_id"
+          "$host" "$product" check-export-id "$shared/MacDroid.mcdpack" "$shared_id"
+          "$host" "$product" check-export-id "$shared/Media.mcdpack" "$media_id"
+          test "$("$host" "$product" payload-resource-digest "$shared/MacDroid.mcdpack" "$shared_id" runtime/SystemVersion.plist)" = "$system_sha"
+          for path in runtime/dyld runtime/cache/part-0 runtime/cache/cache.map runtime/cache/rebased-pages.bin; do
+            "$host" "$product" payload-resource-digest "$shared/MacDroid.mcdpack" "$shared_id" "$path" >/dev/null
+          done
+          executable=$(plutil -extract CFBundleExecutable raw -o - /System/Applications/Calculator.app/Contents/Info.plist)
+          "$host" "$product" payload-resource-digest "$app/MacDroid.mcdpack" "$app_id" \
+            "Applications/Calculator.app/Contents/MacOS/$executable" >/dev/null
+          for pair in images:Images.tsv icon:Icon.png; do
+            test "$(plutil -extract "${pair%%:*}" raw -o - "$app/MacDroid.json")" = \
+              "$(shasum -a 256 "$app/${pair#*:}" | cut -d ' ' -f 1)"
+          done
+          printf 'Calculator export verified on macOS %s (%s), %s.\n' \
+            "$(sw_vers -productVersion)" "$(sw_vers -buildVersion)" "$(uname -m)" | tee -a "$GITHUB_STEP_SUMMARY"
