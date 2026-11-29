@@ -59,18 +59,14 @@ jobs:
           check_dir=$(mktemp -d "$RUNNER_TEMP/calculator-check.XXXXXXXX")
           trap 'find "$check_dir" -depth -delete' EXIT
           cd "$check_dir"
-          java_home=$(/usr/libexec/java_home -v 21)
-          export MACDROID_KEYSTORE_PASSWORD=$(openssl rand -hex 24)
-          printf '::add-mask::%s\n' "$MACDROID_KEYSTORE_PASSWORD"
-          "$java_home/bin/keytool" -genkeypair -keyalg RSA -keysize 2048 -validity 1 \
-            -dname 'CN=MacDroid CI' -alias calculator -storetype PKCS12 -keystore ci.p12 \
-            -storepass:env MACDROID_KEYSTORE_PASSWORD
-          "$java_home/bin/keytool" -exportcert -rfc -alias calculator -keystore ci.p12 \
-            -storepass:env MACDROID_KEYSTORE_PASSWORD | openssl x509 -pubkey -noout > public.pem
-          "$RUNNER_TEMP/MacDroid/bin/macdroid-export" delivery --app /System/Applications/Calculator.app \
-            --keystore ci.p12 --key-alias calculator
+          unset JAVA_HOME
+          export MACDROID_EXPORT_IDENTITY="$check_dir/export-identity.pem"
+          "$RUNNER_TEMP/MacDroid/bin/macdroid-export" delivery --app /System/Applications/Calculator.app
+          test ! -e delivery/MacDroid.apk
+          cmp delivery/Calculator/MacDroid.cer delivery/shared/MacDroid.cer
+          /usr/bin/openssl x509 -inform DER -in delivery/shared/MacDroid.cer -pubkey -noout > public.pem
           for folder in Calculator shared; do
-            openssl dgst -sha256 -verify public.pem -signature "delivery/$folder/MacDroid.sig" \
+            /usr/bin/openssl dgst -sha256 -verify public.pem -signature "delivery/$folder/MacDroid.sig" \
               "delivery/$folder/MacDroid.json"
           done
 
