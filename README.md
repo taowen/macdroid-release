@@ -1,8 +1,9 @@
 # MacDroid release
 
 The macOS ARM64 release asset contains the prebuilt MacDroid exporter. Extract it
-on Apple Silicon with Java 21 installed, set `MACDROID_KEYSTORE_PASSWORD`, and run
-the exporter with the keystore for your Android host.
+on Apple Silicon with the Xcode command-line tools and Java 21 installed, set
+`MACDROID_KEYSTORE_PASSWORD`, and run the exporter with the keystore for your
+Android host.
 
 ```sh
 MacDroid/bin/macdroid-export delivery \
