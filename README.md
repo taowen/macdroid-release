@@ -11,13 +11,11 @@ MacDroid/bin/macdroid-export delivery \
 ```
 
 Copy `delivery` into Android's Download directory and select the folder in the
-executor. The first verified import pairs the phone with the exporter's identity.
-Back up `~/.config/macdroid/export-identity.pem` to preserve that pairing across
-Macs. The executor currently supports resources exported from macOS build `24H232`.
+executor. Export requires no Java or signing key. The executor checks the resource
+hashes and currently supports packages exported from macOS build `24H232`.
 
 The [Calculator export workflow](.github/workflows/calculator-export.yml) needs
 a release tag and the exporter's SHA-256. It downloads and checks that same asset
-on each hosted runner and validates the signed export of its own Calculator and
-shared resources. The workflow uses an ephemeral export identity and removes the
-export in the runner. Results describe macOS export compatibility. Android
-runtime support is tracked separately.
+on each hosted runner and validates the export of its own Calculator and shared
+resources. The workflow removes the export in the runner. Results describe macOS
+export compatibility. Android runtime support is tracked separately.

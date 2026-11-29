@@ -60,15 +60,11 @@ jobs:
           trap 'find "$check_dir" -depth -delete' EXIT
           cd "$check_dir"
           unset JAVA_HOME
-          export MACDROID_EXPORT_IDENTITY="$check_dir/export-identity.pem"
           "$RUNNER_TEMP/MacDroid/bin/macdroid-export" delivery --app /System/Applications/Calculator.app
-          test ! -e delivery/MacDroid.apk
-          cmp delivery/Calculator/MacDroid.cer delivery/shared/MacDroid.cer
-          /usr/bin/openssl x509 -inform DER -in delivery/shared/MacDroid.cer -pubkey -noout > public.pem
-          for folder in Calculator shared; do
-            /usr/bin/openssl dgst -sha256 -verify public.pem -signature "delivery/$folder/MacDroid.sig" \
-              "delivery/$folder/MacDroid.json"
-          done
+          if find delivery -type f \( -name '*.apk' -o -name MacDroid.sig -o -name MacDroid.cer \) | grep .; then
+            echo 'Unexpected APK, signature or certificate in the Calculator export.' >&2
+            exit 1
+          fi
 
           product="$RUNNER_TEMP/MacDroid/product"
           host="$RUNNER_TEMP/MacDroid/bin/macdroid-host"
